@@ -1085,6 +1085,7 @@ function setup3D(){
   flash.shadow.bias=-0.0004; flash.shadow.normalBias=0.03; flash.shadow.camera.near=0.1; flash.shadow.camera.far=25;
   flash.castShadow=SET.shadow>0; if(SET.shadow>0) flash.shadow.mapSize.set(SET.shadow,SET.shadow);
   lampPool=[]; for(let i=0;i<SET.lights;i++){ const l=new THREE.PointLight(0xffd9a0,0,12,1.6); scene.add(l); lampPool.push(l); }
+  window.ED3BASE=new Set(scene.children);
   addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();});
 }
 let _shadowPrev=null;
@@ -1113,16 +1114,17 @@ function lockPointer(){ if(nolock){ pause(false); return; } try{ const r=rendere
 document.addEventListener('pointerlockerror',()=>{ nolock=true; pause(false); G.msg('Mouse lock unavailable here: drag the mouse to look, click to act. Arrow keys also turn. For full mouse look use the offline copy.',8); });
 document.addEventListener('pointerlockchange',()=>{ pl=document.pointerLockElement===renderer?.domElement; if(started&&!G.over&&!G.won&&!nolock){ if(!pl){ pause(true); } else pause(false);} });
 function pause(p){ G.paused=p; $('pause').style.display=p?'flex':'none'; if(AC){ if(p) AC.suspend(); else AC.resume(); } }
-addEventListener('mousemove',e=>{ if(G.dragDoor&&!G.paused){ dragDoorMove(e); return; } if(nolock){ if(!dragging||G.paused) return; dragMoved+=Math.abs(e.movementX)+Math.abs(e.movementY); } else if(!pl||G.paused) return; const s=0.0022*SET.sens; player.yaw-=e.movementX*s; player.pitch=clamp(player.pitch-e.movementY*s*(SET.invertY?-1:1),-1.45,1.45); if(G.hidden){ const d=((player.yaw-G.hidden.yaw+Math.PI*3)%(Math.PI*2))-Math.PI; if(Math.abs(d)>0.9) player.yaw=G.hidden.yaw+Math.sign(d)*0.9; player.pitch=clamp(player.pitch,-0.5,0.5);} });
+addEventListener('mousemove',e=>{ if(window.ED3&&ED3.on) return; if(G.dragDoor&&!G.paused){ dragDoorMove(e); return; } if(nolock){ if(!dragging||G.paused) return; dragMoved+=Math.abs(e.movementX)+Math.abs(e.movementY); } else if(!pl||G.paused) return; const s=0.0022*SET.sens; player.yaw-=e.movementX*s; player.pitch=clamp(player.pitch-e.movementY*s*(SET.invertY?-1:1),-1.45,1.45); if(G.hidden){ const d=((player.yaw-G.hidden.yaw+Math.PI*3)%(Math.PI*2))-Math.PI; if(Math.abs(d)>0.9) player.yaw=G.hidden.yaw+Math.sign(d)*0.9; player.pitch=clamp(player.pitch,-0.5,0.5);} });
 addEventListener('keydown',e=>{
+  if(window.ED3&&ED3.on) return;
   if(captureBind){ e.preventDefault(); if(e.code!=='Escape'){ SET.binds[captureBind]=e.code; saveSet(); } captureBind=null; renderSettings(); renderHow(); return; }
   if(e.repeat) return; keys[e.code]=true; if(started&&nolock&&e.code==='Escape'){ pause(!G.paused); return; } if(!started||G.paused) return;
   const B=SET.binds;
   if(e.code===B.interact) useKey(); if(e.code===B.flash){ player.flash=!player.flash; sfx('switch',{vol:0.5}); } if(e.code===B.crouch||e.code==='ControlLeft') { if(!G.hidden) player.crouch=!player.crouch; } if(e.code===B.drop) dropHeld(); if(e.code===B.throw) throwHeld();
   if(e.code==='Space'||e.code==='Tab') e.preventDefault(); });
-addEventListener('keyup',e=>{ keys[e.code]=false; });
-addEventListener('mousedown',e=>{ if(!started||G.paused) return; if(nolock){ if(e.target.closest&&e.target.closest('#pause,#menu,#end')) return; if(e.button===0&&tryGrabDoor()) return; dragging=true; dragMoved=0; dragT=performance.now(); return; } if(!pl) return; if(e.button===0){ if(!tryGrabDoor()) primary(); } });
-addEventListener('mouseup',e=>{ if(G.dragDoor) releaseDoor(); if(nolock&&dragging){ dragging=false; if(dragMoved<6&&performance.now()-dragT<350&&!G.paused) primary(); } });
+addEventListener('keyup',e=>{ if(window.ED3&&ED3.on) return; keys[e.code]=false; });
+addEventListener('mousedown',e=>{ if(window.ED3&&ED3.on) return; if(!started||G.paused) return; if(nolock){ if(e.target.closest&&e.target.closest('#pause,#menu,#end')) return; if(e.button===0&&tryGrabDoor()) return; dragging=true; dragMoved=0; dragT=performance.now(); return; } if(!pl) return; if(e.button===0){ if(!tryGrabDoor()) primary(); } });
+addEventListener('mouseup',e=>{ if(window.ED3&&ED3.on) return; if(G.dragDoor) releaseDoor(); if(nolock&&dragging){ dragging=false; if(dragMoved<6&&performance.now()-dragT<350&&!G.paused) primary(); } });
 // ---- hold-and-drag doors ----
 function tryGrabDoor(){
   const it=bestInteract(); if(!it||!it.door) return false; const d=it.door;
@@ -1213,6 +1215,7 @@ function updatePlayer(dt){
   if(player.z<-0.9&&player.y<1&&!G.won) win();
 }
 function placeCamera(dt){
+  if(window.ED3&&ED3.on){ ed3Cam(dt); return; }
   const bob=SET.bob?Math.sin(player.bob)*0.035*(player.sprint?1.6:1):0, sway=Math.cos(player.bob*0.5)*0.02;
   let ex=player.x,ey=player.y+player.eye+(player.moving?bob:0),ez=player.z;
   if(G.hidden){ ex=G.hidden.inside.x; ey=G.hidden.inside.y; ez=G.hidden.inside.z; }
@@ -1487,6 +1490,7 @@ async function startGame(){
   if(P.get('dbg')){ $('dbg').style.display='block'; }
   $('loading').style.display='none'; started=true; G.paused=false; $('hud').style.display='block';
   G.msg('You wake up in a locked-in nightmare. Find the keys and escape before Day 5 ends. Granny is far away. For now.',7);
+  if(ED3BOOT){ ED3BOOT=false; setTimeout(()=>{ openED3(); },80); return; }
   if(!P.get('nolock')) lockPointer(); else nolock=true;
   window.GAME={G,player,granny,COL,DOORS,SPOTS,NAV,ROOMS,keys,SET,CHUNKS,DYNS,LOC,RAMPS,LV,interact,overlapsC,KEYNAMES,SPIDERS,MAPREC,exportLayout,buildFromLayout,PROP_FNS,loadCustomLayout,MAPKEY};
 }
@@ -1773,7 +1777,342 @@ function edImport(){
 }
 window.openEditor=openEditor; window.mapCheck=mapCheck; window.edLoad=edLoad; window.ED=ED;
 addEventListener('keydown',e=>{ if(e.code==='F10'){ e.preventDefault(); if($('edwrap')&&$('edwrap').style.display==='flex') closeEditor(); else openEditor(); } });
-document.addEventListener('click',e=>{ const t=e.target; if(t&&t.id==='mbedit'){ e.preventDefault(); openEditor(); } });
+document.addEventListener('click',e=>{ const t=e.target; if(t&&t.id==='mbedit'){ e.preventDefault(); openED3(); } });
 if(typeof MOBILE!=='undefined'&&MOBILE){ const mb=document.getElementById('mbedit'); if(mb) mb.style.display='none'; }
+
+// ===================== Build mode 3D: fly through the house and change it =====================
+const ED3={on:false,L:null,sel:null,tool:'select',piece:'crate',cam:{x:12.3,y:4.8,z:2.6,yaw:Math.PI/2,pitch:-0.05},keys:{},drag:null,moved:0,corner:null,ghost:null,lamp:null,msg:''};
+let ED3BOOT=false;
+const ED3_LVN=ED_LVN;
+const ED3_NAMES={crate:'Crate',barrel:'Barrel',table:'Table',chair:'Chair',sofa:'Sofa',shelf:'Shelf',counter:'Counter',fridge:'Fridge',rug:'Rug',clockProp:'Clock',nightstand:'Nightstand',armchair:'Armchair',tvSet:'TV',stove:'Stove',wardrobe:'Wardrobe',bed:'Bed',trunk:'Trunk',toolChest:'Tool chest',toyChest:'Toy chest',mannequin:'Mannequin',boiler:'Boiler',tyres:'Tyres',car:'Car',crowCage:'Crow cage',cabinetBox:'Cupboard'};
+const ED3_ROT={crate:4,pickup:4,table:-1,barrel:-1,rug:-1,mannequin:-1,boiler:-1,tyres:-1,car:-1,crowCage:-1};
+const ED3_HH={rug:0.12,painting:0.7,table:0.45,chair:0.6,sofa:0.5,bed:0.55,bedHide:0.55,wardrobe:1.1,shelf:1.1,counter:0.5,fridge:0.9,tvSet:0.6,stove:0.5,trunk:0.4,toolChest:0.5,toyChest:0.3,nightstand:0.35,armchair:0.5,clockProp:1.0,mannequin:0.9,boiler:1.0,car:0.8,tyres:0.4,crowCage:0.5,crate:0.4,barrel:0.5,cabinetBox:0.6};
+const ED3_RAD={sofa:1.15,table:1.0,bed:1.3,bedHide:1.3,counter:1.3,shelf:0.9,rug:2.4,wardrobe:0.6,tvSet:0.8,cabinetBox:0.9,car:1.6,trunk:0.7,boiler:0.8,mannequin:0.4,crowCage:0.5,nightstand:0.35,fridge:0.5,stove:0.5,toolChest:0.6,toyChest:0.6,tyres:0.5,crate:0.5,barrel:0.4,chair:0.35,armchair:0.5,clockProp:0.3};
+function ed3LvlAt(y){ let b='G',bd=1e9; for(const k in LV){ const d=Math.abs(LV[k]-y); if(d<bd){bd=d;b=k;} } return b; }
+function ed3Clear(){
+  const base=window.ED3BASE||new Set();
+  for(const o of scene.children.slice()){ if(base.has(o)||o===ED3.ghost||o===ED3.lamp) continue; scene.remove(o); }
+  ROOMS.length=0; DOORS.length=0; LAMPS.length=0; SPOTS.length=0; COL.length=0; RAMPS.length=0; CHUNKS.length=0; DYNS.length=0; interact.length=0; SPIDERS.length=0; CULLING=false;
+}
+function ed3Build(){
+  ED.L=ED3.L;
+  ed3Clear();
+  buildFromLayout(ED3.L);
+  if(ED3.ghost) scene.add(ED3.ghost);
+  if(ED3.lamp) scene.add(ED3.lamp);
+}
+function ed3GhostBox(cx,cy,cz,sx,sy,sz){
+  if(!ED3.ghost) return;
+  ED3.ghost.visible=true; ED3.ghost.position.set(cx,cy,cz);
+  ED3.ghost.scale.set(Math.max(sx,0.08),Math.max(sy,0.08),Math.max(sz,0.08));
+}
+function ed3ShowSel(){
+  const s=ED3.sel; if(!ED3.ghost) return;
+  if(!s){ ED3.ghost.visible=false; return; }
+  const y0=LV[s.lvl]||0;
+  if(s.t==='prop'){ const I=edIx(s.o.k); const x=+s.o.a[I.x]||0,z=+s.o.a[I.z]||0,y=+s.o.a[I.y]||0; const r=ED3_RAD[s.o.k]||0.6; ed3GhostBox(x,y+1.0,z,r*2,2.0,r*2); }
+  else if(s.t==='door'){ const o=s.o,x=o.ax==='z'?o.line:o.c,z=o.ax==='z'?o.c:o.line,w=o.w||1.2,h=o.h||2.2;
+    ed3GhostBox(x,y0+h/2,z,o.ax==='x'?w:0.3,h,o.ax==='x'?0.3:w); }
+  else if(s.t==='room'){ const r=s.o; ed3GhostBox((r.x0+r.x1)/2,y0+0.07,(r.z0+r.z1)/2,Math.max(r.x1-r.x0,0.1),0.14,Math.max(r.z1-r.z0,0.1)); }
+  else if(s.t==='wall'){ const w=s.o; if(w.ax==='x') ed3GhostBox(w.at,y0+1.6,w.line,1.6,3.2,0.12); else ed3GhostBox(w.line,y0+1.6,w.at,0.12,3.2,1.6); }
+}
+function ed3Msg(t){ ED3.msg=t||''; const m=$('e3msg'); if(m) m.textContent=ED3.msg; }
+function ed3Panel(){
+  const s=ED3.sel, info=$('e3sel'), acts=$('e3acts'); if(!info||!acts) return;
+  let title='Nothing selected. Click a wall, a door, furniture or a floor.';
+  let btns=[];
+  if(s){ const lv=ED3_LVN[s.lvl]||s.lvl;
+    if(s.t==='prop'){ title=(ED3_NAMES[s.o.k]||s.o.k)+'  ('+lv+')'; btns=[['move','Move'],['turn','Turn'],['del','Delete']]; }
+    else if(s.t==='door'){ const d=s.o;
+      title=(d.k==='door'?(d.name||'Door'):((d.h||2.2)<1.5?'Window':'Opening'))+'  ('+lv+')';
+      btns=(d.k==='door')?[['move','Slide'],['turn','Flip swing'],['lock',(d.lock&&d.lock.length)?'Unlock':'Lock'],['del','Delete']]:[['move','Slide'],['del','Delete']]; }
+    else if(s.t==='room'){ title='Room: '+(s.o.n||s.o.id)+'  ('+lv+')'; btns=[['move','Move room'],['del','Delete room']]; }
+    else if(s.t==='wall'){ title='Wall  ('+lv+')'; btns=[['door','Door here'],['open','Opening here'],['window','Window here']]; }
+  }
+  info.textContent=title;
+  acts.innerHTML=btns.map(b=>'<button data-x="'+b[0]+'">'+b[1]+'</button>').join('');
+}
+const _ed3ray=new THREE.Raycaster(), _ed3v2=new THREE.Vector2();
+function ed3Hit(nx,ny){
+  if(!camera||!scene) return null;
+  _ed3ray.setFromCamera(_ed3v2.set(nx,ny),camera);
+  let hits=[];
+  try{ hits=_ed3ray.intersectObjects(scene.children,true); }catch(e){ return null; }
+  for(const h of hits){ if(!h.object||h.object===ED3.ghost||!h.object.visible) continue; if(h.object.isLine||h.object.isLight) continue; if(h.distance<0.03) continue; return h; }
+  return null;
+}
+function ed3CamLvl(){ return ed3LvlAt(ED3.cam.y-1.0); }
+function ed3FloorPoint(nx,ny){
+  const lvl=ed3CamLvl(), y=LV[lvl];
+  _ed3ray.setFromCamera(_ed3v2.set(nx,ny),camera);
+  const o=_ed3ray.ray.origin, d=_ed3ray.ray.direction;
+  if(Math.abs(d.y)<1e-4) return null;
+  const t=(y-o.y)/d.y; if(t<=0.05||t>90) return null;
+  return {x:o.x+d.x*t, y, z:o.z+d.z*t, lvl};
+}
+function ed3NearestWall(p,lvl){
+  let bw=null,bd=0.6;
+  for(const r of ED3.L.rooms){ if(r.lvl!==lvl) continue;
+    const cands=[['x',r.z0],['x',r.z1],['z',r.x0],['z',r.x1]];
+    for(const c of cands){ const ax=c[0],line=c[1];
+      const d=ax==='x'?Math.abs(p.z-line):Math.abs(p.x-line);
+      const inside=ax==='x'?(p.x>=r.x0-0.5&&p.x<=r.x1+0.5):(p.z>=r.z0-0.5&&p.z<=r.z1+0.5);
+      if(inside&&d<bd){ bd=d; bw={ax,line:+line.toFixed(2),lvl,at:(ax==='x'?p.x:p.z)}; } } }
+  return bw;
+}
+function ed3Classify(h){
+  const L=ED3.L,p=h.point;
+  const nrm=h.face?h.face.normal.clone().transformDirection(h.object.matrixWorld):new THREE.Vector3(0,1,0);
+  const lvl=ed3LvlAt(p.y);
+  let bp=null,bd=1e9;
+  for(const pr of L.props){ const I=edIx(pr.k); const px=+pr.a[I.x]||0,py=+pr.a[I.y]||0,pz=+pr.a[I.z]||0;
+    if(Math.abs(py-LV[lvl])>1.8) continue;
+    if(p.y<py-0.4||p.y>py+2.6) continue;
+    const r=ED3_RAD[pr.k]||0.6, hh=ED3_HH[pr.k]||0.8;
+    const dx=Math.max(Math.abs(p.x-px)-r,0), dz=Math.max(Math.abs(p.z-pz)-r,0);
+    const dy=Math.max(Math.abs(p.y-(py+hh))-hh,0);
+    const d=Math.hypot(dx,dy,dz);
+    if(d<bd){ bd=d; bp=pr; } }
+  if(bp&&bd<0.4) return {t:'prop',o:bp,lvl};
+  let bo=null,bod=1e9;
+  for(const o of L.openings){ if(o.lvl!==lvl) continue;
+    const ox=o.ax==='z'?o.line:o.c, oz=o.ax==='z'?o.c:o.line, hh=o.h||2.2;
+    if(p.y<LV[lvl]-0.35||p.y>LV[lvl]+hh+0.35) continue;
+    const d=Math.hypot(p.x-ox,p.z-oz)-(o.w||1.2)/2;
+    if(d<bod){ bod=d; bo=o; } }
+  if(bo&&bod<0.5) return {t:'door',o:bo,lvl};
+  if(Math.abs(nrm.y)>0.6){ const r=edRoomAt(L,p.x,p.z,lvl); if(r) return {t:'room',o:r,lvl}; }
+  const w=ed3NearestWall(p,lvl); if(w) return {t:'wall',o:w,lvl};
+  const r2=edRoomAt(L,p.x,p.z,lvl); if(r2) return {t:'room',o:r2,lvl};
+  return null;
+}
+function ed3Apply(msg){
+  ed3Build();
+  try{ storeMap(JSON.stringify(ED3.L)); }catch(e){}
+  ed3ShowSel(); ed3Panel(); ed3Msg(msg||'Done.');
+  const c=$('e3count'); if(c) c.textContent=ED3.L.rooms.length+' rooms · '+ED3.L.props.length+' pieces · '+ED3.L.openings.length+' doors and openings';
+}
+function ed3Turn(){
+  const s=ED3.sel; if(!s){ ed3Msg('Select something first.'); return; }
+  if(s.t==='prop'){ const k=s.o.k, idx=(ED3_ROT[k]===undefined?3:ED3_ROT[k]);
+    if(idx<0){ ed3Msg('This piece cannot turn.'); return; }
+    s.o.a[idx]=((((+s.o.a[idx])||0)+1)%4+4)%4; ed3Apply('Turned.'); return; }
+  if(s.t==='door'){ s.o.swing=(s.o.swing||1)*-1; ed3Apply('Door swing flipped.'); return; }
+  ed3Msg('A room cannot turn. Move it, or delete it and draw a new one.');
+}
+function ed3Delete(){
+  const s=ED3.sel; if(!s){ ed3Msg('Select something first.'); return; }
+  const L=ED3.L;
+  if(s.t==='prop'){ const i=L.props.indexOf(s.o); if(i>=0) L.props.splice(i,1); }
+  else if(s.t==='door'){ const i=L.openings.indexOf(s.o); if(i>=0) L.openings.splice(i,1); }
+  else if(s.t==='room'){ const i=L.rooms.indexOf(s.o); if(i>=0) L.rooms.splice(i,1); }
+  else { ed3Msg('Click the wall you want to change, then pick door, opening or window.'); return; }
+  ED3.sel=null; ED3.tool='select'; ed3Apply('Deleted.');
+}
+function ed3Check(){
+  let pr=[]; try{ pr=mapCheck(ED3.L)||[]; }catch(e){ pr=['Check failed: '+e]; }
+  if(!pr.length){ ed3Msg('Check: no problems. Every room can be reached.'); return; }
+  ed3Msg('Check found '+pr.length+': '+pr.slice(0,4).map(x=>typeof x==='string'?x:(x.msg||x.t||JSON.stringify(x))).join(' · '));
+}
+function ed3Click(nx,ny){
+  const h=ed3Hit(nx,ny), tool=ED3.tool, L=ED3.L;
+  if(tool==='room'){
+    const fp=ed3FloorPoint(nx,ny);
+    const p=fp||(h?h.point:null); if(!p){ ed3Msg('Point at the floor first.'); return; }
+    const lvl=fp?fp.lvl:ed3LvlAt(p.y);
+    if(!ED3.corner){ ED3.corner={x:edSnap(p.x),z:edSnap(p.z),lvl}; ed3Msg('First corner set on '+(ED3_LVN[lvl]||lvl)+'. Click the opposite corner.'); return; }
+    const c=ED3.corner; ED3.corner=null;
+    const x0=Math.min(c.x,edSnap(p.x)),x1=Math.max(c.x,edSnap(p.x)),z0=Math.min(c.z,edSnap(p.z)),z1=Math.max(c.z,edSnap(p.z));
+    ED3.tool='select';
+    if(x1-x0<1||z1-z0<1){ ed3Msg('Too small. A room needs at least 1 x 1 metre.'); ed3Panel(); return; }
+    L.rooms.push({id:'r'+((Date.now()%100000)|0),lvl:c.lvl,x0:+x0.toFixed(2),x1:+x1.toFixed(2),z0:+z0.toFixed(2),z1:+z1.toFixed(2),n:'New room',floor:'floor_wood',wall:'wp_damask',surf:'wood'});
+    ed3Apply('Room added on '+(ED3_LVN[c.lvl]||c.lvl)+'.');
+    return;
+  }
+  if(tool==='door'||tool==='open'||tool==='window'){
+    if(!h){ ed3Msg('Click on a wall.'); return; }
+    const p=h.point, lvl=ed3LvlAt(p.y), w=ed3NearestWall(p,lvl);
+    if(!w){ ed3Msg('That is not a wall. Click the side of a wall.'); return; }
+    const c=+(w.ax==='x'?p.x:p.z).toFixed(2);
+    let op;
+    if(tool==='door') op={k:'door',ax:w.ax,line:w.line,lvl,c,w:1.2,h:2.2,lock:[],plank:false,swing:1,name:'Door'};
+    else if(tool==='window') op={k:'open',ax:w.ax,line:w.line,lvl,c,w:1.2,h:1.1};
+    else op={k:'open',ax:w.ax,line:w.line,lvl,c,w:1.2,h:2.2};
+    L.openings.push(op);
+    ED3.tool='select'; ED3.sel={t:'door',o:op,lvl};
+    ed3Apply(tool==='door'?'Door added.':(tool==='window'?'Window added.':'Opening added.'));
+    return;
+  }
+  if(tool==='piece'){
+    const fp=ed3FloorPoint(nx,ny);
+    const p=fp||(h?h.point:null); if(!p){ ed3Msg('Click the floor to place it.'); return; }
+    const lvl=fp?fp.lvl:ed3LvlAt(p.y);
+    const a=[edSnap(p.x),edSnap(p.z),LV[lvl]].concat((ED_ARGS[ED3.piece]||[]).slice());
+    L.props.push({k:ED3.piece,a});
+    ed3Apply((ED3_NAMES[ED3.piece]||ED3.piece)+' added.');
+    return;
+  }
+  if(tool==='move'){
+    const s=ED3.sel;
+    if(!s||!h){ ed3Msg('Click where it should go.'); return; }
+    const p=h.point, lvl=ed3LvlAt(p.y);
+    if(s.t==='prop') edSetPos(s.o,edSnap(p.x),edSnap(p.z),lvl);
+    else if(s.t==='room'){ const r=s.o,w=r.x1-r.x0,d=r.z1-r.z0; const cx=edSnap(p.x),cz=edSnap(p.z);
+      r.x0=+(cx-w/2).toFixed(2); r.x1=+(cx+w/2).toFixed(2); r.z0=+(cz-d/2).toFixed(2); r.z1=+(cz+d/2).toFixed(2); s.lvl=lvl; }
+    else if(s.t==='door'){ s.o.c=+(s.o.ax==='x'?p.x:p.z).toFixed(2); }
+    ED3.tool='select'; ed3Apply('Moved.');
+    return;
+  }
+  const sel=h?ed3Classify(h):null;
+  ED3.sel=sel; ed3ShowSel(); ed3Panel();
+  if(!sel) ed3Msg('Nothing there. Click a wall, a door, furniture or a floor.');
+  else ed3Msg('Selected. Use the buttons below, or R to turn and X to delete.');
+}
+function ed3Cam(dt){
+  const c=ED3.cam,k=ED3.keys;
+  const sp=((k.ShiftLeft||k.ShiftRight)?15:6.5)*Math.min(dt,0.05);
+  const cp=Math.cos(c.pitch);
+  const fx=-Math.sin(c.yaw)*cp, fy=Math.sin(c.pitch), fz=-Math.cos(c.yaw)*cp;
+  const rx=Math.cos(c.yaw), rz=-Math.sin(c.yaw);
+  let mx=0,my=0,mz=0;
+  if(k.KeyW||k.ArrowUp){ mx+=fx;my+=fy;mz+=fz; } if(k.KeyS||k.ArrowDown){ mx-=fx;my-=fy;mz-=fz; }
+  if(k.KeyD){ mx+=rx;mz+=rz; } if(k.KeyA){ mx-=rx;mz-=rz; }
+  if(k.KeyE||k.Space){ my+=1; } if(k.KeyQ){ my-=1; }
+  const len=Math.hypot(mx,my,mz);
+  if(len>0.0001){ c.x+=mx/len*sp; c.y+=my/len*sp; c.z+=mz/len*sp; }
+  c.x=clamp(c.x,-16,32); c.z=clamp(c.z,-14,34); c.y=clamp(c.y,-9.5,11);
+  camera.position.set(c.x,c.y,c.z); camera.rotation.set(c.pitch,c.yaw,0,'YXZ');
+  camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  if(ED3.lamp) ED3.lamp.position.set(c.x,c.y+0.4,c.z);
+  player.x=c.x; player.y=c.y-1.6; player.z=c.z;
+  if(flash) flash.intensity=0;
+}
+let ed3RAF=0, ed3Last=0, ed3Frames=0;
+function ed3Loop(){
+  if(!ED3.on){ ed3RAF=0; return; }
+  ed3RAF=requestAnimationFrame(ed3Loop);
+  const now=performance.now(); const dt=ed3Last?Math.min((now-ed3Last)/1000,0.05):0.016; ed3Last=now;
+  ed3Frames++; ed3Cam(dt);
+}
+function ed3StartLoop(){ if(ed3RAF) return; ed3Last=0; ed3RAF=requestAnimationFrame(ed3Loop); }
+function ed3UI(){
+  if($('ed3wrap')) return;
+  const st=document.createElement('style');
+  st.textContent='#ed3wrap{position:absolute;inset:0;z-index:100001;display:none;font-family:Georgia,serif;color:#f0e8d8}'+
+  '#ed3wrap .e3p{position:absolute;background:rgba(14,13,16,.9);border:1px solid #4a4438;border-radius:10px;padding:8px 10px;box-shadow:0 6px 24px rgba(0,0,0,.5)}'+
+  '#e3top{top:10px;left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:96%}'+
+  '#e3top b{font-size:13px;letter-spacing:.14em;color:#e8c87a;margin-right:4px}'+
+  '#e3pal{top:64px;left:10px;width:172px;max-height:70%;overflow:auto}'+
+  '#e3pal .h{font-size:11px;letter-spacing:.12em;color:#9a927e;margin:6px 0 4px}'+
+  '#ed3wrap button{font-family:inherit;font-size:13px;background:#26232a;color:#f0e8d8;border:1px solid #5a5142;border-radius:7px;padding:6px 9px;cursor:pointer}'+
+  '#ed3wrap button:hover{background:#3a3440;border-color:#c8a85a}'+
+  '#ed3wrap button.on{background:#8a6a20;border-color:#e8c87a}'+
+  '#e3pal button{display:block;width:100%;text-align:left;margin:3px 0}'+
+  '#e3bot{bottom:12px;left:50%;transform:translateX(-50%);min-width:420px;max-width:94%;text-align:center}'+
+  '#e3sel{font-size:15px;color:#f5edd8;margin-bottom:6px}'+
+  '#e3acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}'+
+  '#e3msg{position:absolute;bottom:96px;left:50%;transform:translateX(-50%);font-size:14px;color:#e8d8a8;text-shadow:0 2px 6px #000;text-align:center;max-width:80%}'+
+  '#e3hint{position:absolute;bottom:12px;left:10px;font-size:12px;color:#cfc6b2;background:rgba(14,13,16,.82);border:1px solid #4a4438;border-radius:10px;padding:8px 10px;line-height:1.55;max-width:190px}'+
+  '#e3count{position:absolute;top:10px;right:10px;font-size:12px;color:#b8ae9a;text-shadow:0 2px 5px #000}'+
+  '#e3cross{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;pointer-events:none}'+
+  '#e3cross:before,#e3cross:after{content:"";position:absolute;background:rgba(255,220,120,.8)}'+
+  '#e3cross:before{left:6px;top:0;width:2px;height:14px}#e3cross:after{top:6px;left:0;height:2px;width:14px}'+
+  '#ed3wrap .e3p,#e3msg,#e3hint,#e3count{pointer-events:auto}';
+  document.head.appendChild(st);
+  const w=document.createElement('div'); w.id='ed3wrap';
+  const pal=ED_PAL.map(k=>'<button data-piece="'+k+'">'+(ED3_NAMES[k]||k)+'</button>').join('');
+  w.innerHTML='<div id="e3hint">Fly: W A S D<br>Up / down: E Q<br>Look: drag the mouse<br>Fast: hold Shift</div>'+
+   '<div id="e3count"></div>'+
+   '<div class="e3p" id="e3top"><b>BUILD MODE</b>'+
+    '<button data-a="check">Check</button><button data-a="test">Test map</button><button data-a="save">Save</button>'+
+    '<button data-a="export">Export</button><button data-a="import">Import</button><button data-a="preset">Start over</button>'+
+    '<button data-a="plan2d">2D plan</button><button data-a="exit">Exit</button></div>'+
+   '<div class="e3p" id="e3pal"><div class="h">ADD</div>'+
+    '<button data-p="room">+ Room</button><button data-p="door">+ Door</button><button data-p="open">+ Opening</button><button data-p="window">+ Window</button>'+
+    '<div class="h">FURNITURE</div><div id="e3pieces">'+pal+'</div></div>'+
+   '<div class="e3p" id="e3bot"><div id="e3sel"></div><div id="e3acts"></div></div>'+
+   '<div id="e3msg"></div><div id="e3cross"></div>';
+  ($('groot')||document.body).appendChild(w);
+  w.addEventListener('mousedown',e=>{ if(e.target.closest('.e3p')||e.target.id==='e3msg') return; if(e.button!==0) return; ED3.drag={x:e.clientX,y:e.clientY}; ED3.moved=0; e.preventDefault(); });
+  addEventListener('mousemove',e=>{ if(!ED3.on||!ED3.drag) return; const dx=e.clientX-ED3.drag.x, dy=e.clientY-ED3.drag.y;
+    ED3.drag.x=e.clientX; ED3.drag.y=e.clientY; ED3.moved+=Math.abs(dx)+Math.abs(dy);
+    ED3.cam.yaw-=dx*0.0032; ED3.cam.pitch=clamp(ED3.cam.pitch-dy*0.0032,-1.45,1.45); });
+  addEventListener('mouseup',e=>{ if(!ED3.on||!ED3.drag) return; const moved=ED3.moved; ED3.drag=null;
+    if(moved<7&&e.button===0&&!e.target.closest('.e3p')){ const nx=(e.clientX/innerWidth)*2-1, ny=-(e.clientY/innerHeight)*2+1; ed3Click(nx,ny); } });
+  w.addEventListener('wheel',e=>{ if(!ED3.on) return; e.preventDefault(); const s=(e.deltaY>0?-1:1)*0.8;
+    ED3.cam.x+=-Math.sin(ED3.cam.yaw)*Math.cos(ED3.cam.pitch)*s; ED3.cam.y+=Math.sin(ED3.cam.pitch)*s; ED3.cam.z+=-Math.cos(ED3.cam.yaw)*Math.cos(ED3.cam.pitch)*s; },{passive:false});
+  w.addEventListener('contextmenu',e=>e.preventDefault());
+  w.addEventListener('click',e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    if(b.dataset.a) ed3Bar(b.dataset.a);
+    else if(b.dataset.p){ ED3.tool=b.dataset.p; ED3.corner=null;
+      const t={room:'Click two corners on the floor to make a room.',door:'Click a wall to put a door in it.',open:'Click a wall to cut an opening.',window:'Click a wall to put a window in it.'}[b.dataset.p];
+      ed3Msg(t||''); ed3Panel(); ed3Mark(); }
+    else if(b.dataset.piece){ ED3.tool='piece'; ED3.piece=b.dataset.piece; ED3.corner=null;
+      ed3Msg('Click the floor to place a '+(ED3_NAMES[ED3.piece]||ED3.piece)+'.'); ed3Mark(); }
+  });
+}
+function ed3Mark(){
+  const w=$('ed3wrap'); if(!w) return;
+  for(const b of w.querySelectorAll('[data-p]')) b.classList.toggle('on',ED3.tool===b.dataset.p);
+  for(const b of w.querySelectorAll('[data-piece]')) b.classList.toggle('on',ED3.tool==='piece'&&ED3.piece===b.dataset.piece);
+}
+function ed3Bar(a){
+  const L=ED3.L;
+  if(a==='check'){ ed3Check(); return; }
+  if(a==='test'){ if(!edSave()) return; const u=new URL(location.href); u.searchParams.set('map','1'); u.searchParams.set('nolock','1'); location.href=u.href; return; }
+  if(a==='save'){ ed3Msg(edSave()?('Saved in '+edSaveWhere()+'.'):'Could not save here. Use Export.'); return; }
+  if(a==='export'){ edExport(); return; }
+  if(a==='import'){ edImport(); return; }
+  if(a==='preset'){ ED3.L=edNewLayout(); ED.L=ED3.L; ED3.sel=null; ED3.tool='select'; ed3Apply('Back to the original house.'); return; }
+  if(a==='plan2d'){ ED3.on=false; $('ed3wrap').style.display='none'; openEditor(); return; }
+  if(a==='exit'){ ED3.on=false; $('ed3wrap').style.display='none'; location.reload(); return; }
+  if(a==='move'){ ED3.tool='move'; ed3Msg('Click where it should go.'); return; }
+  if(a==='turn'){ ed3Turn(); return; }
+  if(a==='del'){ ed3Delete(); return; }
+  if(a==='lock'){ const s=ED3.sel; if(s&&s.t==='door'){ s.o.lock=(s.o.lock&&s.o.lock.length)?[]:['silver']; ed3Apply(s.o.lock.length?'Locked with the padlock key.':'Unlocked.'); } return; }
+  if(a==='door'||a==='open'||a==='window'){ ED3.tool=a; ed3Msg('Click the wall where it should go.'); return; }
+}
+function edSaveWhere(){ try{ localStorage.setItem('granny_probe','1'); localStorage.removeItem('granny_probe'); return 'browser storage'; }catch(e){ return 'this tab'; } }
+function openED3(){
+  if(typeof MOBILE!=='undefined'&&MOBILE){ return; }
+  if(!started){ ED3BOOT=true; startGame(); return; }
+  ed3UI();
+  ED3.L=edLoad(); ED.L=ED3.L;
+  if(!ED3.ghost){ const g=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1,1,1)),new THREE.LineBasicMaterial({color:0xffd34d,transparent:true,opacity:0.95,depthTest:false})); g.renderOrder=999; g.visible=false; ED3.ghost=g; }
+  if(!ED3.lamp){ ED3.lamp=new THREE.PointLight(0xfff0d8,9,26,1.6); }
+  ED3.on=true; G.paused=true; ED3.tool='select'; ED3.sel=null; ED3.corner=null;
+  $('menu').style.display='none'; $('hud').style.display='none'; $('pause').style.display='none';
+  const sp=ED3.L.spawn||{x:12.3,z:2.6,lvl:'U'};
+  const sr=edRoomAt(ED3.L,sp.x,sp.z,sp.lvl)||null;
+  if(sr){ ED3.cam.x=(sr.x0+sr.x1)/2; ED3.cam.z=(sr.z0+sr.z1)/2; }
+  else { ED3.cam.x=sp.x; ED3.cam.z=sp.z; }
+  ED3.cam.y=(LV[sp.lvl]||0)+1.6; ED3.cam.yaw=Math.PI/2; ED3.cam.pitch=-0.06;
+  ed3Build(); $('ed3wrap').style.display='block'; ed3StartLoop();
+  ed3Panel(); ed3Mark(); ed3ShowSel();
+  ed3Apply('This is your house. Fly with W A S D, drag the mouse to look, click anything to change it.');
+  try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
+  if(AC){ try{ AC.suspend(); }catch(e){} }
+}
+window.openED3=openED3; window.ED3=ED3;
+window.ed3Click=ed3Click; window.ed3Turn=ed3Turn; window.ed3Delete=ed3Delete; window.ed3Apply=ed3Apply;
+window.ed3Check=ed3Check; window.ed3Bar=ed3Bar; window.ed3Build=ed3Build; window.ed3Panel=ed3Panel;
+window.ed3FrameCount=()=>ed3Frames;
+window.ed3Step=(dt)=>{ ed3Cam(dt||0.016); try{ renderer.render(scene,camera); }catch(e){} return 1; }; window.ed3Cam=ed3Cam;
+window.ed3HitTest=(nx,ny)=>{ const h=ed3Hit(nx,ny); if(!h) return 'no hit'; return JSON.stringify({d:+h.distance.toFixed(2),p:[+h.point.x.toFixed(2),+h.point.y.toFixed(2),+h.point.z.toFixed(2)],n:h.face?[+h.face.normal.x.toFixed(2),+h.face.normal.y.toFixed(2),+h.face.normal.z.toFixed(2)]:null,cls:(()=>{const c=ed3Classify(h); return c?c.t+' '+(c.o.k||c.o.id||''):'null';})()}); };
+window.ed3Screen=(x,y,z)=>{ const v=new THREE.Vector3(x,y,z).project(camera); return [v.x,v.y]; };
+window.ed3Look=(x,y,z)=>{ const dx=x-ED3.cam.x, dy=y-ED3.cam.y, dz=z-ED3.cam.z; const L=Math.hypot(dx,dy,dz);
+  ED3.cam.yaw=Math.atan2(-dx,-dz); ED3.cam.pitch=Math.asin(clamp(dy/L,-1,1)); };
+addEventListener('keydown',e=>{
+  if(!ED3.on) return;
+  ED3.keys[e.code]=true;
+  if(e.code==='Escape'){ e.preventDefault(); ed3Bar('exit'); return; }
+  if(e.code==='KeyR'){ e.preventDefault(); ed3Turn(); return; }
+  if(e.code==='KeyX'||e.code==='Delete'){ e.preventDefault(); ed3Delete(); return; }
+  if(e.code==='KeyC'){ e.preventDefault(); ed3Check(); return; }
+  if(e.code==='KeyT'){ e.preventDefault(); ed3Bar('test'); return; }
+  if(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ArrowUp','ArrowDown'].indexOf(e.code)>=0) e.preventDefault();
+},{capture:true});
+addEventListener('keyup',e=>{ if(ED3.on) ED3.keys[e.code]=false; },{capture:true});
 </script>
 </body></html>
