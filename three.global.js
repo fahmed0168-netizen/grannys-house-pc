@@ -17,7 +17,7 @@ var THREE = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // ../../downloads/src/granny-pc16/src/three.module.min.js
+  // ../../downloads/src/granny-pc18/src/three.module.min.js
   var three_module_min_exports = {};
   __export(three_module_min_exports, {
     ACESFilmicToneMapping: () => nt,

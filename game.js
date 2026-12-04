@@ -1672,7 +1672,7 @@ const ED3_RAD={sofa:1.15,table:1.0,bed:1.3,bedHide:1.3,counter:1.3,shelf:0.9,rug
 function ed3LvlAt(y){ let b='G',bd=1e9; for(const k in LV){ const d=Math.abs(LV[k]-y); if(d<bd){bd=d;b=k;} } return b; }
 function ed3Clear(){
   const base=window.ED3BASE||new Set();
-  for(const o of scene.children.slice()){ if(base.has(o)||o===ED3.ghost||o===ED3.lamp) continue; scene.remove(o); }
+  for(const o of scene.children.slice()){ if(base.has(o)||o===ED3.ghost||o===ED3.lamp||o===ED3.arrows) continue; scene.remove(o); }
   ROOMS.length=0; DOORS.length=0; LAMPS.length=0; SPOTS.length=0; COL.length=0; RAMPS.length=0; CHUNKS.length=0; DYNS.length=0; interact.length=0; SPIDERS.length=0; CULLING=false;
 }
 function ed3Build(){
@@ -1681,6 +1681,7 @@ function ed3Build(){
   buildFromLayout(ED3.L);
   if(ED3.ghost) scene.add(ED3.ghost);
   if(ED3.lamp) scene.add(ED3.lamp);
+  if(ED3.arrows) scene.add(ED3.arrows);
 }
 function ed3GhostBox(cx,cy,cz,sx,sy,sz){
   if(!ED3.ghost) return;
@@ -1689,13 +1690,14 @@ function ed3GhostBox(cx,cy,cz,sx,sy,sz){
 }
 function ed3ShowSel(){
   const s=ED3.sel; if(!ED3.ghost) return;
-  if(!s){ ED3.ghost.visible=false; return; }
+  if(!s){ ED3.ghost.visible=false; if(ED3.arrows) ED3.arrows.visible=false; return; }
   const y0=LV[s.lvl]||0;
   if(s.t==='prop'){ const I=edIx(s.o.k); const x=+s.o.a[I.x]||0,z=+s.o.a[I.z]||0,y=+s.o.a[I.y]||0; const r=ED3_RAD[s.o.k]||0.6; ed3GhostBox(x,y+1.0,z,r*2,2.0,r*2); }
   else if(s.t==='door'){ const o=s.o,x=o.ax==='z'?o.line:o.c,z=o.ax==='z'?o.c:o.line,w=o.w||1.2,h=o.h||2.2;
     ed3GhostBox(x,y0+h/2,z,o.ax==='x'?w:0.3,h,o.ax==='x'?0.3:w); }
   else if(s.t==='room'){ const r=s.o; ed3GhostBox((r.x0+r.x1)/2,y0+0.07,(r.z0+r.z1)/2,Math.max(r.x1-r.x0,0.1),0.14,Math.max(r.z1-r.z0,0.1)); }
   else if(s.t==='wall'){ const w=s.o; if(w.ax==='x') ed3GhostBox(w.at,y0+1.6,w.line,1.6,3.2,0.12); else ed3GhostBox(w.line,y0+1.6,w.at,0.12,3.2,1.6); }
+  ed3ShowArrows();
 }
 function ed3Msg(t){ ED3.msg=t||''; const m=$('e3msg'); if(m) m.textContent=ED3.msg; }
 function ed3Panel(){
@@ -1914,11 +1916,19 @@ function ed3UI(){
    '<div class="e3p" id="e3bot"><div id="e3sel"></div><div id="e3acts"></div></div>'+
    '<div id="e3msg"></div><div id="e3cross"></div>';
   ($('groot')||document.body).appendChild(w);
-  w.addEventListener('mousedown',e=>{ if(e.target.closest('.e3p')||e.target.id==='e3msg') return; if(e.button!==0) return; ED3.drag={x:e.clientX,y:e.clientY}; ED3.moved=0; e.preventDefault(); });
-  addEventListener('mousemove',e=>{ if(!ED3.on||!ED3.drag) return; const dx=e.clientX-ED3.drag.x, dy=e.clientY-ED3.drag.y;
+  w.addEventListener('mousedown',e=>{ if(e.target.closest('.e3p')||e.target.id==='e3msg') return; if(e.button!==0) return;
+    const gnx=(e.clientX/innerWidth)*2-1, gny=-(e.clientY/innerHeight)*2+1;
+    const ah=ed3ArrowHit(gnx,gny);
+    if(ah){ ED3.grab=ed3BeginGrab(ah.axis,gnx,gny); if(ED3.grab){ ed3Msg('Drag to slide along '+ah.axis.toUpperCase()+'. Release to drop.'); e.preventDefault(); return; } }
+    ED3.drag={x:e.clientX,y:e.clientY}; ED3.moved=0; e.preventDefault(); });
+  addEventListener('mousemove',e=>{ if(!ED3.on) return;
+    if(ED3.grab){ ed3DragMove((e.clientX/innerWidth)*2-1,-(e.clientY/innerHeight)*2+1); return; }
+    if(!ED3.drag) return; const dx=e.clientX-ED3.drag.x, dy=e.clientY-ED3.drag.y;
     ED3.drag.x=e.clientX; ED3.drag.y=e.clientY; ED3.moved+=Math.abs(dx)+Math.abs(dy);
     ED3.cam.yaw-=dx*0.0032; ED3.cam.pitch=clamp(ED3.cam.pitch-dy*0.0032,-1.45,1.45); });
-  addEventListener('mouseup',e=>{ if(!ED3.on||!ED3.drag) return; const moved=ED3.moved; ED3.drag=null;
+  addEventListener('mouseup',e=>{ if(!ED3.on) return;
+    if(ED3.grab){ ed3EndGrab(); return; }
+    if(!ED3.drag) return; const moved=ED3.moved; ED3.drag=null;
     if(moved<7&&e.button===0&&!e.target.closest('.e3p')){ const nx=(e.clientX/innerWidth)*2-1, ny=-(e.clientY/innerHeight)*2+1; ed3Click(nx,ny); } });
   w.addEventListener('wheel',e=>{ if(!ED3.on) return; e.preventDefault(); const s=(e.deltaY>0?-1:1)*0.8;
     ED3.cam.x+=-Math.sin(ED3.cam.yaw)*Math.cos(ED3.cam.pitch)*s; ED3.cam.y+=Math.sin(ED3.cam.pitch)*s; ED3.cam.z+=-Math.cos(ED3.cam.yaw)*Math.cos(ED3.cam.pitch)*s; },{passive:false});
@@ -1979,6 +1989,9 @@ window.openED3=openED3; window.ED3=ED3;
 window.ed3Click=ed3Click; window.ed3Turn=ed3Turn; window.ed3Delete=ed3Delete; window.ed3Apply=ed3Apply;
 window.ed3Check=ed3Check; window.ed3Bar=ed3Bar; window.ed3Build=ed3Build; window.ed3Panel=ed3Panel;
 window.ed3FrameCount=()=>ed3Frames;
+window.ed3ToScreen=(x,y,z)=>{ camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert(); const v=new THREE.Vector3(x,y,z).project(camera); return [(v.x*0.5+0.5)*innerWidth,(-v.y*0.5+0.5)*innerHeight]; };
+window.ed3ArrowPts=()=>{ const p=ed3Pivot(); if(!p) return null; return {p:[p.x,p.y,p.z],vis:ED3.arrows?ED3.arrows.visible:false}; };
+window.ed3ArrowTip=(ax)=>{ const p=ed3Pivot(); if(!p) return null; const q=p.clone(); if(ax==='x') q.x+=1.2; else if(ax==='y') q.y+=1.2; else q.z+=1.2; return q.toArray(); };
 window.ed3Step=(dt)=>{ ed3Cam(dt||0.016); try{ renderer.render(scene,camera); }catch(e){} return 1; }; window.ed3Cam=ed3Cam;
 window.ed3HitTest=(nx,ny)=>{ const h=ed3Hit(nx,ny); if(!h) return 'no hit'; return JSON.stringify({d:+h.distance.toFixed(2),p:[+h.point.x.toFixed(2),+h.point.y.toFixed(2),+h.point.z.toFixed(2)],n:h.face?[+h.face.normal.x.toFixed(2),+h.face.normal.y.toFixed(2),+h.face.normal.z.toFixed(2)]:null,cls:(()=>{const c=ed3Classify(h); return c?c.t+' '+(c.o.k||c.o.id||''):'null';})()}); };
 window.ed3Screen=(x,y,z)=>{ const v=new THREE.Vector3(x,y,z).project(camera); return [v.x,v.y]; };
@@ -1995,3 +2008,110 @@ addEventListener('keydown',e=>{
   if(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ArrowUp','ArrowDown'].indexOf(e.code)>=0) e.preventDefault();
 },{capture:true});
 addEventListener('keyup',e=>{ if(ED3.on) ED3.keys[e.code]=false; },{capture:true});
+
+// ===================== Build mode 3D: drag arrows =====================
+const ED3_AX=[['x',0xff5555],['y',0x55ee55],['z',0x5599ff]];
+function ed3MakeArrows(){
+  const g=new THREE.Group(); g.visible=false;
+  for(const pair of ED3_AX){
+    const ax=pair[0], mat=new THREE.MeshBasicMaterial({color:pair[1],depthTest:false,transparent:true,opacity:0.97});
+    const part=new THREE.Group();
+    const shaft=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,1.0,8),mat); shaft.position.y=0.5;
+    const head=new THREE.Mesh(new THREE.ConeGeometry(0.115,0.3,10),mat); head.position.y=1.15;
+    part.add(shaft); part.add(head);
+    if(ax==='x') part.rotation.z=-Math.PI/2;
+    if(ax==='z') part.rotation.x=Math.PI/2;
+    part.userData.axis=ax; part.renderOrder=997;
+    part.traverse(o=>{ o.userData.axis=ax; o.renderOrder=997; });
+    g.add(part);
+  }
+  g.userData.dyn=true;
+  return g;
+}
+function ed3Pivot(){
+  const s=ED3.sel; if(!s) return null;
+  const y0=LV[s.lvl]||0;
+  if(s.t==='prop'){ const I=edIx(s.o.k); return new THREE.Vector3(+s.o.a[I.x]||0,(+s.o.a[I.y]||0)+0.9,+s.o.a[I.z]||0); }
+  if(s.t==='door'){ const o=s.o; return new THREE.Vector3(o.ax==='z'?o.line:o.c,y0+((o.h||2.2)/2),o.ax==='z'?o.c:o.line); }
+  if(s.t==='room'){ const r=s.o; return new THREE.Vector3((r.x0+r.x1)/2,y0+0.14,(r.z0+r.z1)/2); }
+  return null;
+}
+function ed3ShowArrows(){
+  const p=ed3Pivot();
+  if(!p){ if(ED3.arrows) ED3.arrows.visible=false; return; }
+  if(!ED3.arrows){ ED3.arrows=ed3MakeArrows(); }
+  if(scene.children.indexOf(ED3.arrows)<0) scene.add(ED3.arrows);
+  ED3.arrows.visible=true; ED3.arrows.position.copy(p);
+  const s=ED3.sel, ga=ED3.grab?ED3.grab.axis:null;
+  for(const ch of ED3.arrows.children){
+    let on=true;
+    if(s.t==='door') on=(ch.userData.axis===(s.o.ax==='x'?'x':'z'));
+    if(s.t==='room') on=(ch.userData.axis!=='y');
+    if(s.t==='wall') on=false;
+    ch.visible=on;
+    const hot=(on&&ga===ch.userData.axis);
+    ch.scale.setScalar(hot?1.25:1);
+    ch.traverse(o=>{ const m=o.material; if(!m||!m.color) return;
+      if(o.userData._bc===undefined) o.userData._bc=m.color.getHex();
+      m.color.setHex(hot?0xffe066:o.userData._bc); });
+  }
+  ED3.arrows.updateMatrixWorld(true);
+}
+function ed3ArrowHit(nx,ny){
+  if(!ED3.arrows||!ED3.arrows.visible) return null;
+  _ed3ray.setFromCamera(_ed3v2.set(nx,ny),camera);
+  let hits=[]; try{ hits=_ed3ray.intersectObjects(ED3.arrows.children,true); }catch(e){ return null; }
+  for(const h of hits){ let o=h.object; while(o&&!o.userData.axis) o=o.parent; if(o&&o.userData.axis) return {axis:o.userData.axis,dist:h.distance}; }
+  return null;
+}
+const _ed3pl=new THREE.Plane(), _ed3pt=new THREE.Vector3();
+function ed3RayPoint(nx,ny,axis,pivot){
+  _ed3ray.setFromCamera(_ed3v2.set(nx,ny),camera);
+  const f=new THREE.Vector3(); camera.getWorldDirection(f);
+  if(axis==='y'){ f.y=0; if(f.lengthSq()<0.0001) f.set(0,0,1); f.normalize(); _ed3pl.setFromNormalAndCoplanarPoint(f,pivot); }
+  else { const n=new THREE.Vector3(f.x,f.y,f.z); if(axis==='x') n.x=0; else n.z=0;
+    if(n.lengthSq()<0.0004) n.set(0,1,0); n.normalize(); _ed3pl.setFromNormalAndCoplanarPoint(n,pivot); }
+  const r=_ed3ray.ray.intersectPlane(_ed3pl,_ed3pt);
+  return r?_ed3pt.clone():null;
+}
+const _ed3pv=new THREE.Vector3();
+function ed3ProjPx(x,y,z){
+  _ed3pv.set(x,y,z).project(camera);
+  return [(_ed3pv.x*0.5+0.5)*innerWidth,(-_ed3pv.y*0.5+0.5)*innerHeight];
+}
+function ed3BeginGrab(axis,nx,ny){
+  const s=ED3.sel, p=ed3Pivot(); if(!s||!p) return null;
+  const dir=axis==='x'?[1,0,0]:(axis==='y'?[0,1,0]:[0,0,1]);
+  const a0=ed3ProjPx(p.x,p.y,p.z), a1=ed3ProjPx(p.x+dir[0],p.y+dir[1],p.z+dir[2]);
+  let ux=a1[0]-a0[0], uy=a1[1]-a0[1], L=Math.hypot(ux,uy);
+  if(L<1e-3){ ux=0; uy=-1; L=1; }
+  const perM=Math.max(L,28);
+  const g={axis,pivot:p.clone(),ux:ux/L,uy:uy/L,perM,s0:[(nx+1)*0.5*innerWidth,(-ny+1)*0.5*innerHeight],t0:performance.now(),last:0};
+  if(s.t==='prop'){ const I=edIx(s.o.k); g.idx=(axis==='x')?I.x:(axis==='y'?I.y:I.z); g.v0=+s.o.a[g.idx]||0; }
+  else if(s.t==='door'){ g.v0=+s.o.c||0; }
+  else if(s.t==='room'){ g.v0=(axis==='x')?s.o.x0:s.o.z0; g.w=s.o.x1-s.o.x0; g.d=s.o.z1-s.o.z0; }
+  return g;
+}
+function ed3DragMove(nx,ny){
+  const g=ED3.grab; if(!g) return;
+  const s=ED3.sel; if(!s) return;
+  const px=(nx+1)*0.5*innerWidth, py=(-ny+1)*0.5*innerHeight;
+  const delta=((px-g.s0[0])*g.ux+(py-g.s0[1])*g.uy)/g.perM;
+  let v=edSnap(g.v0+delta);
+  if(s.t==='prop'&&g.axis==='y'){ const fy=LV[s.lvl]||0; v=Math.min(fy+2.0,Math.max(fy,v)); }
+  if(s.t==='prop'){ s.o.a[g.idx]=+v.toFixed(2); }
+  else if(s.t==='door'){ s.o.c=+v.toFixed(2); }
+  else if(s.t==='room'){ if(g.axis==='x'){ s.o.x0=+v.toFixed(2); s.o.x1=+(v+g.w).toFixed(2); } else { s.o.z0=+v.toFixed(2); s.o.z1=+(v+g.d).toFixed(2); } }
+  ed3ShowArrows(); ed3ShowSel();
+  const now=performance.now();
+  if(now-g.last>150){ g.last=now; ed3Build(); ed3ShowArrows(); ed3ShowSel(); }
+}
+function ed3EndGrab(){
+  const g=ED3.grab; ED3.grab=null;
+  ed3Build(); ed3ShowArrows(); ed3ShowSel(); ed3Panel();
+  const s=ED3.sel;
+  if(s&&s.t==='prop') ed3Msg((ED3_NAMES[s.o.k]||s.o.k)+' moved.');
+  else if(s&&s.t==='door') ed3Msg('Door moved along its wall.');
+  else if(s&&s.t==='room') ed3Msg('Room moved.');
+  if(s&&g) ed3Apply((ED3_NAMES[s.o.k]||(s.t==='room'?'Room':'Door'))+' moved.');
+}
