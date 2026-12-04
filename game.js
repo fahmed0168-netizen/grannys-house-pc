@@ -1644,15 +1644,20 @@ function edUp(){
       ED.L.ramps.push(rp); ED.msg='Stairs added.'; } else ED.msg='Stairs too small.'; }
   ED.drag=null; edDraw(); if(ED.msg) edMsg(ED.msg);
 }
-function edExport(){
-  try{ const b=new Blob([JSON.stringify(ED.L)],{type:'application/json'}); const a=document.createElement('a');
-    a.href=URL.createObjectURL(b); a.download='granny-map.json'; document.body.appendChild(a); a.click(); a.remove(); edMsg('Map file saved.'); }
-  catch(e){ edMsg('Could not save the file: '+e); }
+function edSay(t){ if(window.ED3&&ED3.on) ed3Msg(t); else edMsg(t); }
+function edExport(txt){
+  try{ const body=JSON.stringify(ED.L); const b=new Blob([body],{type:txt?'text/plain':'application/json'}); const a=document.createElement('a');
+    a.href=URL.createObjectURL(b); a.download=txt?'granny-map.txt':'granny-map.json'; document.body.appendChild(a); a.click(); a.remove();
+    edSay(txt?'Map saved as granny-map.txt (send this one in chat).':'Map saved as granny-map.json.'); }
+  catch(e){ edSay('Could not save the file: '+e); }
 }
 function edImport(){
-  const inp=document.createElement('input'); inp.type='file'; inp.accept='.json,application/json';
+  const inp=document.createElement('input'); inp.type='file'; inp.accept='.json,.txt,application/json,text/plain';
   inp.onchange=()=>{ const f=inp.files&&inp.files[0]; if(!f) return; const r=new FileReader();
-    r.onload=()=>{ try{ const L=JSON.parse(r.result); if(!L.rooms) throw new Error('no rooms'); ED.L=L; ED.sel=null; edDraw(); edMsg('Map loaded: '+L.rooms.length+' rooms.'); }catch(e){ edMsg('Not a map file: '+e.message); } };
+    r.onload=()=>{ try{ let t=String(r.result||''); const i=t.indexOf('{'); if(i>0) t=t.slice(i); const L=JSON.parse(t); if(!L.rooms) throw new Error('no rooms');
+      ED.L=L; ED.sel=null;
+      if(window.ED3&&ED3.on){ ED3.L=L; ED3.tool='select'; ed3Apply('Map loaded: '+L.rooms.length+' rooms, '+L.props.length+' pieces.'); return; }
+      edDraw(); edSay('Map loaded: '+L.rooms.length+' rooms.'); }catch(e){ edSay('Not a map file: '+e.message); } };
     r.readAsText(f); };
   inp.click();
 }
@@ -1697,6 +1702,7 @@ function ed3ShowSel(){
     ed3GhostBox(x,y0+h/2,z,o.ax==='x'?w:0.3,h,o.ax==='x'?0.3:w); }
   else if(s.t==='room'){ const r=s.o; ed3GhostBox((r.x0+r.x1)/2,y0+0.07,(r.z0+r.z1)/2,Math.max(r.x1-r.x0,0.1),0.14,Math.max(r.z1-r.z0,0.1)); }
   else if(s.t==='wall'){ const w=s.o; if(w.ax==='x') ed3GhostBox(w.at,y0+1.6,w.line,1.6,3.2,0.12); else ed3GhostBox(w.line,y0+1.6,w.at,0.12,3.2,1.6); }
+  const _f=ED3.ghost.getObjectByName('fill'); if(_f) _f.visible=!!ED3.grab;
   ed3ShowArrows();
 }
 function ed3Msg(t){ ED3.msg=t||''; const m=$('e3msg'); if(m) m.textContent=ED3.msg; }
@@ -1867,6 +1873,8 @@ function ed3Cam(dt){
   camera.position.set(c.x,c.y,c.z); camera.rotation.set(c.pitch,c.yaw,0,'YXZ');
   camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   if(ED3.lamp) ED3.lamp.position.set(c.x,c.y+0.4,c.z);
+  if(ED3.grab&&renderer&&renderer.shadowMap){ const k=c.x.toFixed(2)+','+c.y.toFixed(2)+','+c.z.toFixed(2)+','+c.yaw.toFixed(3)+','+c.pitch.toFixed(3);
+    if(k!==ED3.camKey){ ED3.camKey=k; renderer.shadowMap.needsUpdate=true; } }
   player.x=c.x; player.y=c.y-1.6; player.z=c.z;
   if(flash) flash.intensity=0;
 }
@@ -1908,7 +1916,7 @@ function ed3UI(){
    '<div id="e3count"></div>'+
    '<div class="e3p" id="e3top"><b>BUILD MODE</b>'+
     '<button data-a="check">Check</button><button data-a="test">Test map</button><button data-a="save">Save</button>'+
-    '<button data-a="export">Export</button><button data-a="import">Import</button><button data-a="preset">Start over</button>'+
+    '<button data-a="export">Export</button><button data-a="exporttxt">Export .txt</button><button data-a="import">Import</button><button data-a="preset">Start over</button>'+
     '<button data-a="plan2d">2D plan</button><button data-a="exit">Exit</button></div>'+
    '<div class="e3p" id="e3pal"><div class="h">ADD</div>'+
     '<button data-p="room">+ Room</button><button data-p="door">+ Door</button><button data-p="open">+ Opening</button><button data-p="window">+ Window</button>'+
@@ -1953,7 +1961,8 @@ function ed3Bar(a){
   if(a==='check'){ ed3Check(); return; }
   if(a==='test'){ if(!edSave()) return; const u=new URL(location.href); u.searchParams.set('map','1'); u.searchParams.set('nolock','1'); location.href=u.href; return; }
   if(a==='save'){ ed3Msg(edSave()?('Saved in '+edSaveWhere()+'.'):'Could not save here. Use Export.'); return; }
-  if(a==='export'){ edExport(); return; }
+  if(a==='export'){ edExport(false); return; }
+  if(a==='exporttxt'){ edExport(true); return; }
   if(a==='import'){ edImport(); return; }
   if(a==='preset'){ ED3.L=edNewLayout(); ED.L=ED3.L; ED3.sel=null; ED3.tool='select'; ed3Apply('Back to the original house.'); return; }
   if(a==='plan2d'){ ED3.on=false; $('ed3wrap').style.display='none'; openEditor(); return; }
@@ -1970,7 +1979,9 @@ function openED3(){
   if(!started){ ED3BOOT=true; startGame(); return; }
   ed3UI();
   ED3.L=edLoad(); ED.L=ED3.L;
-  if(!ED3.ghost){ const g=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1,1,1)),new THREE.LineBasicMaterial({color:0xffd34d,transparent:true,opacity:0.95,depthTest:false})); g.renderOrder=999; g.visible=false; ED3.ghost=g; }
+  if(!ED3.ghost){ const g=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1,1,1)),new THREE.LineBasicMaterial({color:0xffd34d,transparent:true,opacity:0.95,depthTest:false})); g.renderOrder=999; g.visible=false;
+    const fill=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:0xffd34d,transparent:true,opacity:0.22,depthWrite:false,depthTest:false})); fill.renderOrder=998; fill.name='fill'; fill.visible=false; g.add(fill);
+    ED3.ghost=g; }
   if(!ED3.lamp){ ED3.lamp=new THREE.PointLight(0xfff0d8,9,26,1.6); }
   ED3.on=true; G.paused=true; ED3.tool='select'; ED3.sel=null; ED3.corner=null;
   $('menu').style.display='none'; $('hud').style.display='none'; $('pause').style.display='none';
@@ -2090,6 +2101,9 @@ function ed3BeginGrab(axis,nx,ny){
   if(s.t==='prop'){ const I=edIx(s.o.k); g.idx=(axis==='x')?I.x:(axis==='y'?I.y:I.z); g.v0=+s.o.a[g.idx]||0; }
   else if(s.t==='door'){ g.v0=+s.o.c||0; }
   else if(s.t==='room'){ g.v0=(axis==='x')?s.o.x0:s.o.z0; g.w=s.o.x1-s.o.x0; g.d=s.o.z1-s.o.z0; }
+  g.v=g.v0;
+  // the house does not change while the arrow is held, so the shadow map can be reused
+  try{ if(renderer&&renderer.shadowMap){ renderer.shadowMap.autoUpdate=false; ED3.camKey=ED3.cam.x+','+ED3.cam.y+','+ED3.cam.z+','+ED3.cam.yaw+','+ED3.cam.pitch; } }catch(e){}
   return g;
 }
 function ed3DragMove(nx,ny){
@@ -2099,19 +2113,18 @@ function ed3DragMove(nx,ny){
   const delta=((px-g.s0[0])*g.ux+(py-g.s0[1])*g.uy)/g.perM;
   let v=edSnap(g.v0+delta);
   if(s.t==='prop'&&g.axis==='y'){ const fy=LV[s.lvl]||0; v=Math.min(fy+2.0,Math.max(fy,v)); }
+  if(v===g.v) return; // snapped cell unchanged: nothing to redraw
+  g.v=v;
   if(s.t==='prop'){ s.o.a[g.idx]=+v.toFixed(2); }
   else if(s.t==='door'){ s.o.c=+v.toFixed(2); }
   else if(s.t==='room'){ if(g.axis==='x'){ s.o.x0=+v.toFixed(2); s.o.x1=+(v+g.w).toFixed(2); } else { s.o.z0=+v.toFixed(2); s.o.z1=+(v+g.d).toFixed(2); } }
-  ed3ShowArrows(); ed3ShowSel();
-  const now=performance.now();
-  if(now-g.last>150){ g.last=now; ed3Build(); ed3ShowArrows(); ed3ShowSel(); }
+  ed3ShowSel(); // ghost box + arrows follow the pointer; the house is NOT rebuilt here
 }
 function ed3EndGrab(){
   const g=ED3.grab; ED3.grab=null;
-  ed3Build(); ed3ShowArrows(); ed3ShowSel(); ed3Panel();
-  const s=ED3.sel;
-  if(s&&s.t==='prop') ed3Msg((ED3_NAMES[s.o.k]||s.o.k)+' moved.');
-  else if(s&&s.t==='door') ed3Msg('Door moved along its wall.');
-  else if(s&&s.t==='room') ed3Msg('Room moved.');
-  if(s&&g) ed3Apply((ED3_NAMES[s.o.k]||(s.t==='room'?'Room':'Door'))+' moved.');
+  try{ if(renderer&&renderer.shadowMap){ renderer.shadowMap.autoUpdate=true; renderer.shadowMap.needsUpdate=true; } }catch(e){}
+  const s=ED3.sel; if(!s){ return; }
+  if(g&&g.v===g.v0){ ed3ShowSel(); ed3Msg('Dropped where it was.'); return; }
+  const nm=ED3_NAMES[s.o.k]||(s.t==='room'?'Room':'Door');
+  ed3Apply(s.t==='door'?'Door moved along its wall.':(s.t==='room'?'Room moved.':nm+' moved.'));
 }
